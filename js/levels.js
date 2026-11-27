@@ -223,7 +223,7 @@ const CHAPTERS = (() => {
   });
 
   // ============ CHAPTER 3 — top-down view, deck friction ============
-  chapter('The Landing Deck', 'deck', 'Seen from above. Slide every crate off the edge of the deck.');
+  chapter('The Landing Deck', 'deck', 'Seen from above. Bank off the rails and knock every crate out through a glowing gate.');
 
   lvl('Ten Pin', 2, (a) => {
     a.hex(950, 620, 26, 'wood');
@@ -248,6 +248,8 @@ const CHAPTERS = (() => {
   });
 
   lvl('Airlock', 4, (a) => {
+    // shield wall in front of the cluster — bank off the side rails to reach it
+    a.staticRect(950, 640, 300, 18);
     a.block(950, 420, 54, 54, 'stone');
     a.block(890, 420, 54, 54, 'stone');
     a.block(1010, 420, 54, 54, 'stone');
@@ -264,6 +266,10 @@ const CHAPTERS = (() => {
   });
 
   lvl('Containment', 5, (a) => {
+    // wide shield wall plus deflector pegs guarding the lane entrances — pure bank shots
+    a.staticRect(950, 620, 520, 18);
+    a.staticRect(620, 600, 40, 40);
+    a.staticRect(1280, 600, 40, 40);
     a.block(870, 290, 64, 46, 'stone');
     a.block(950, 290, 64, 46, 'stone');
     a.block(1030, 290, 64, 46, 'stone');

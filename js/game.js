@@ -44,7 +44,7 @@
   const MODES = {
     'side-down': { gravity: { x: 0, y: 1 }, launch: { x: 180, y: 610 }, kill: 'bottom', blockAir: 0.01, ballAir: 0, sleep: true },
     'void': { gravity: { x: 0, y: 0 }, launch: { x: 800, y: 805 }, kill: 'ring', ring: { x: 800, y: 430, r: 385 }, blockAir: 0, ballAir: 0, sleep: false },
-    'deck': { gravity: { x: 0, y: 0 }, launch: { x: 950, y: 812 }, kill: 'deck', deck: { x0: 500, y0: 150, x1: 1400, y1: 740 }, blockAir: 0.05, ballAir: 0.012, sleep: true },
+    'deck': { gravity: { x: 0, y: 0 }, launch: { x: 950, y: 685 }, kill: 'deck', deck: { x0: 500, y0: 150, x1: 1400, y1: 740 }, gate: 170, blockAir: 0.015, ballAir: 0.005, sleep: true },
     'side-up': { gravity: { x: 0, y: -1 }, launch: { x: 180, y: 560 }, kill: 'top', blockAir: 0.01, ballAir: 0, sleep: true },
     'side-right': { gravity: { x: 1, y: 0 }, launch: { x: 170, y: 430 }, kill: 'right', blockAir: 0.01, ballAir: 0, sleep: true },
   };
@@ -87,6 +87,7 @@
   let blocks = [];
   let balls = [];
   let statics = [];
+  let rails = [];
   let shots = 0;
   let state = 'play'; // 'play' | 'won'
   let winTimer = -1;
@@ -174,6 +175,36 @@
     return PALETTE[i % PALETTE.length];
   }
 
+  // Air-hockey railings around the landing deck, with 3 gate openings
+  // (top centre, left middle, right middle) that blocks escape through.
+  function buildDeckRails() {
+    const d = mode.deck;
+    const t = 16;
+    const g = mode.gate / 2;
+    const cx = (d.x0 + d.x1) / 2;
+    const cy = (d.y0 + d.y1) / 2;
+    const segs = [];
+    const hSeg = (xa, xb, y) => segs.push([(xa + xb) / 2, y, xb - xa, t]);
+    const vSeg = (ya, yb, x) => segs.push([x, (ya + yb) / 2, t, yb - ya]);
+    hSeg(d.x0 - t / 2, cx - g, d.y0); // top left of the gate
+    hSeg(cx + g, d.x1 + t / 2, d.y0); // top right of the gate
+    hSeg(d.x0 - t / 2, d.x1 + t / 2, d.y1); // bottom, closed (launcher side)
+    vSeg(d.y0, cy - g, d.x0); // left, above the gate
+    vSeg(cy + g, d.y1, d.x0); // left, below the gate
+    vSeg(d.y0, cy - g, d.x1); // right, above the gate
+    vSeg(cy + g, d.y1, d.x1); // right, below the gate
+    for (const [x, y, w, h] of segs) {
+      const b = Bodies.rectangle(x, y, w, h, {
+        isStatic: true,
+        restitution: 0.9, // rails are bouncy — pucks and balls ricochet off them
+        chamfer: { radius: 6 },
+      });
+      b.hoc = { type: 'static', rail: true, w, h };
+      rails.push(b);
+      Composite.add(world, b);
+    }
+  }
+
   function loadLevel(i) {
     levelIndex = Math.max(0, Math.min(LEVELS.length - 1, i));
     const lv = LEVELS[levelIndex];
@@ -194,6 +225,8 @@
       killBody.hoc = { type: 'ground' };
       Composite.add(world, killBody);
     }
+    rails = [];
+    if (mode.kill === 'deck') buildDeckRails();
     blocks = [];
     balls = [];
     statics = [];
@@ -209,7 +242,11 @@
     let ci = 0;
     for (const it of LEVELS[levelIndex].items()) {
       if (it.kind === 'static') {
-        const b = Bodies.rectangle(it.x, it.y, it.w, it.h, { isStatic: true });
+        const b = Bodies.rectangle(it.x, it.y, it.w, it.h, {
+          isStatic: true,
+          // deck obstacles are bouncy like the rails
+          restitution: mode.kill === 'deck' ? 0.9 : 0,
+        });
         b.hoc = { type: 'static', w: it.w, h: it.h };
         statics.push(b);
         Composite.add(world, b);
@@ -602,9 +639,11 @@
       }
     } else if (mode.kill === 'deck') {
       const d = mode.deck;
+      // Rails stop blocks at the edges; only through a gate can the centre
+      // get this far out, so the kill reads as scoring through the gate.
       for (let i = blocks.length - 1; i >= 0; i--) {
         const p = blocks[i].position;
-        if (p.x < d.x0 - 4 || p.x > d.x1 + 4 || p.y < d.y0 - 4 || p.y > d.y1 + 4) killBlock(blocks[i]);
+        if (p.x < d.x0 - 12 || p.x > d.x1 + 12 || p.y < d.y0 - 12 || p.y > d.y1 + 12) killBlock(blocks[i]);
       }
       for (let i = balls.length - 1; i >= 0; i--) {
         const p = balls[i].position;
@@ -1073,6 +1112,20 @@
 
   function drawStatic(b) {
     const h = b.hoc;
+    // On the deck, immovable objects read like the rails: bright bounce surfaces.
+    if (mode.kill === 'deck') {
+      ctx.save();
+      ctx.fillStyle = '#1d2550';
+      tracePath(b.vertices);
+      ctx.fill();
+      ctx.shadowColor = '#7af7ff';
+      ctx.shadowBlur = 9;
+      ctx.strokeStyle = 'rgba(122,247,255,0.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle = '#12162b';
     ctx.strokeStyle = 'rgba(110,130,220,0.35)';
     ctx.lineWidth = 2;
@@ -1153,6 +1206,8 @@
       ctx.restore();
     } else if (mode.kill === 'deck') {
       const d = mode.deck;
+      const cx = (d.x0 + d.x1) / 2;
+      const cy = (d.y0 + d.y1) / 2;
       ctx.save();
       ctx.fillStyle = '#0e1328';
       ctx.beginPath();
@@ -1170,13 +1225,33 @@
         ctx.lineTo(d.x1 - 8, gy);
       }
       ctx.stroke();
-      ctx.shadowColor = '#ff4aa0';
-      ctx.shadowBlur = 16;
-      ctx.strokeStyle = `rgba(255,96,178,${pulse})`;
-      ctx.lineWidth = 3;
+      // air-hockey centre markings
+      ctx.strokeStyle = 'rgba(120,140,255,0.16)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0, 18);
+      ctx.moveTo(d.x0 + 10, cy);
+      ctx.lineTo(d.x1 - 10, cy);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 68, 0, Math.PI * 2);
+      ctx.stroke();
+      // railings
+      for (const r of rails) {
+        ctx.fillStyle = '#1d2550';
+        tracePath(r.vertices);
+        ctx.fill();
+        ctx.shadowColor = '#7af7ff';
+        ctx.shadowBlur = 9;
+        ctx.strokeStyle = 'rgba(122,247,255,0.5)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+      // the three gates
+      const g = mode.gate / 2;
+      killLine(cx - g, d.y0, cx + g, d.y0, pulse);
+      killLine(d.x0, cy - g, d.x0, cy + g, pulse);
+      killLine(d.x1, cy - g, d.x1, cy + g, pulse);
       ctx.restore();
     }
   }
@@ -1314,7 +1389,7 @@
     const gy = mode.gravity.y;
     ctx.save();
     if (gx || gy) {
-      // streaks of dust falling with gravity
+      // streaks of dust falling with gravity, like faint rain / comets
       ctx.strokeStyle = '#7af7ff';
       ctx.lineCap = 'round';
       ctx.lineWidth = 1.4;
@@ -1328,29 +1403,6 @@
         ctx.moveTo(x - gx * len, y - gy * len);
         ctx.lineTo(x, y);
         ctx.stroke();
-      }
-      // faint chevron wave travelling in the gravity direction
-      const ang = Math.atan2(gy, gx);
-      const SP = 230;
-      ctx.lineWidth = 3;
-      for (let yy = SP / 2; yy < H; yy += SP) {
-        for (let xx = SP / 2; xx < W; xx += SP) {
-          const along = xx * gx + yy * gy;
-          const wave = 0.5 + 0.5 * Math.sin((along - tSec * 130) * 0.012);
-          ctx.globalAlpha = 0.03 + 0.09 * wave;
-          ctx.save();
-          ctx.translate(xx, yy);
-          ctx.rotate(ang);
-          ctx.beginPath();
-          ctx.moveTo(-9, -14);
-          ctx.lineTo(5, 0);
-          ctx.lineTo(-9, 14);
-          ctx.moveTo(-23, -14);
-          ctx.lineTo(-9, 0);
-          ctx.lineTo(-23, 14);
-          ctx.stroke();
-          ctx.restore();
-        }
       }
     } else {
       // zero gravity: dust drifts aimlessly in tiny loops
@@ -1401,8 +1453,14 @@
     drawSpace(CH_THEMES[LEVELS[levelIndex].chapter]);
     drawGravityField(tSec);
 
-    for (const b of statics) drawStatic(b);
-    drawKillZone(tSec);
+    // Top-down deck: floor first so walls/pegs sit on top of it.
+    if (mode.kill === 'deck') {
+      drawKillZone(tSec);
+      for (const b of statics) drawStatic(b);
+    } else {
+      for (const b of statics) drawStatic(b);
+      drawKillZone(tSec);
+    }
     drawLauncher(tSec);
     for (const b of blocks) drawBlock(b);
 
